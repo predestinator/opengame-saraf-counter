@@ -1,10 +1,13 @@
 {
   "$schema": "https://opengame.io/schema/opengame.json",
-  "title": "auto",
-  "tagline": "auto",
-  "description": "auto",
-  "genre": "auto",
+  "title": "Saraf Counter",
+  "tagline": "Seven market days at a jewellery counter. Weigh it, test it, read the bill, name your price.",
+  "description": "A shop management game at a jewellery counter in Saraf Bazar. You have seven market days before the weddings. Customers bring old gold and sometimes the old bill. Weigh the piece, rub it on the touchstone, try acid, look for stones, read the bill, then name a price. Every test costs shop minutes and customers lose patience. A fair price builds reputation and brings regulars back; a tight one earns more per piece. Watch for plated brass, padded making charges, a karat that doesn't match, and stones or lac counted as gold. Each evening the ledger shows what every piece was really worth, and you buy one upgrade. Mouse or keyboard, saves locally.",
+  "genre": "simulation-management",
   "kind": "game",
-  "controls": "auto",
-  "players": "auto"
+  "controls": [
+    "mouse",
+    "keyboard"
+  ],
+  "players": "single"
 }

@@ -44,7 +44,8 @@ Plated brass shows up from day 1. Later in the week you also meet bills that fol
 | R | Refuse |
 | Enter | Open the shutter, next customer, next morning |
 | H | Help |
-| M | Mute or unmute sound |
+| 1 to 4 | In the evening, buy that upgrade |
+| M | Mute or unmute sound and music |
 | Esc | Menu |
 
 Day 1 starts with three fixed customers and short tips that walk through weighing, testing, the bill and the plated ring.
@@ -58,7 +59,8 @@ Progress is saved in the browser's localStorage after every action. The title sc
 - `index.html`, `css/style.css`
 - `js/rules.js` holds the game rules and has no drawing code, so node can test it
 - `js/game.js` draws the screens and handles input
-- `js/sound.js` makes the sound cues with WebAudio
+- `js/art.js` draws the shop, customers, pieces and tool effects with canvas paths
+- `js/sound.js` makes the sound cues and the tanpura and market music bed with WebAudio
 - `fonts/` has Noto Sans Devanagari and Noto Serif Devanagari (SIL Open Font License)
 - `tests/rules.test.js` runs with `node --test tests/rules.test.js`
 - `media/` has the gameplay video, GIF and screenshots

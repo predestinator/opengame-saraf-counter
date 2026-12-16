@@ -67,10 +67,111 @@
     upgrade() { tone(520, 0.12, 'triangle', 0.1); tone(780, 0.18, 'triangle', 0.1, 0.1); }
   };
 
+
+  // Music bed: a tanpura drone (Sa, Pa, upper Sa) under a slow pentatonic line,
+  // with a soft market murmur underneath. Scheduled ahead on a timer.
+  const SA = 146.83; // D3
+  const SCALE = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4];
+  const PHRASE = [0, 2, 3, 4, 3, 2, 1, 0, 4, 5, 4, 3, 2, 1];
+  let musicGain = null;
+  let musicTimer = null;
+  let nextNote = 0;
+  let step = 0;
+
+  function pluck(freq, when, gain) {
+    const c = ctx;
+    const o = c.createOscillator();
+    const o2 = c.createOscillator();
+    const g = c.createGain();
+    o.type = 'triangle';
+    o2.type = 'sine';
+    o.frequency.value = freq;
+    o2.frequency.value = freq * 2.01;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(gain, when + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 2.4);
+    o.connect(g);
+    o2.connect(g);
+    g.connect(musicGain);
+    o.start(when); o2.start(when);
+    o.stop(when + 2.5); o2.stop(when + 2.5);
+  }
+
+  function drone() {
+    const c = ctx;
+    const partials = [[SA / 2, 0.05], [SA * 3 / 4, 0.035], [SA, 0.05], [SA * 2, 0.02]];
+    partials.forEach(([f, lvl], i) => {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      const lfo = c.createOscillator();
+      const lfoGain = c.createGain();
+      o.type = i % 2 ? 'sine' : 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = i * 3 - 4;
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 700;
+      g.gain.value = lvl;
+      lfo.frequency.value = 0.07 + i * 0.03;
+      lfoGain.gain.value = lvl * 0.4;
+      lfo.connect(lfoGain).connect(g.gain);
+      o.connect(lp).connect(g).connect(musicGain);
+      o.start(); lfo.start();
+    });
+    // market murmur: filtered noise that slowly swells
+    const len = c.sampleRate * 4;
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 480;
+    bp.Q.value = 0.6;
+    const g = c.createGain();
+    g.gain.value = 0.018;
+    const swell = c.createOscillator();
+    const swellGain = c.createGain();
+    swell.frequency.value = 0.05;
+    swellGain.gain.value = 0.008;
+    swell.connect(swellGain).connect(g.gain);
+    src.connect(bp).connect(g).connect(musicGain);
+    src.start(); swell.start();
+  }
+
+  function schedule() {
+    const c = ctx;
+    while (nextNote < c.currentTime + 0.6) {
+      const idx = PHRASE[step % PHRASE.length];
+      pluck(SA * 2 * SCALE[idx], nextNote, step % 4 === 0 ? 0.07 : 0.05);
+      if (step % 7 === 3) pluck(SA * 2 * SCALE[(idx + 2) % SCALE.length], nextNote + 0.05, 0.03);
+      nextNote += 1.1;
+      step++;
+    }
+  }
+
+  function startMusic() {
+    const c = ac();
+    if (!c || musicTimer) return;
+    musicGain = c.createGain();
+    musicGain.gain.value = muted ? 0 : 0.55;
+    musicGain.connect(c.destination);
+    drone();
+    nextNote = c.currentTime + 0.2;
+    schedule();
+    musicTimer = setInterval(schedule, 250);
+  }
+
   root.SarafSound = {
+    startMusic,
     play(name) { if (sounds[name]) sounds[name](); },
-    unlock() { ac(); },
+    unlock() { startMusic(); },
     get muted() { return muted; },
-    set muted(v) { muted = !!v; }
+    set muted(v) {
+      muted = !!v;
+      if (musicGain) musicGain.gain.setTargetAtTime(muted ? 0 : 0.55, ctx.currentTime, 0.1);
+    }
   };
 })(window);

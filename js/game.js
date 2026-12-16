@@ -4,6 +4,7 @@
 
   const S = window.Saraf;
   const Snd = window.SarafSound;
+  const Art = window.SarafArt;
   const cv = document.getElementById('game');
   const ctx = cv.getContext('2d');
   const W = 1280, H = 720;
@@ -32,6 +33,11 @@
   let speech = '';
   let billShown = true;
   const particles = [];
+  // Timestamps for tool animations, tied to the customer they belong to.
+  const fx = { piece: null, scaleAt: null, stoneAt: null, acidAt: null };
+  let shakeUntil = 0;
+  let cashShown = null;
+  let cashFloat = null;
 
   // ---------- helpers ----------
 
@@ -117,77 +123,8 @@
 
   // ---------- background ----------
 
-  let bgCache = null;
   function background() {
-    if (!bgCache) {
-      bgCache = document.createElement('canvas');
-      bgCache.width = W; bgCache.height = H;
-      const b = bgCache.getContext('2d');
-      const grad = b.createLinearGradient(0, 0, 0, 470);
-      grad.addColorStop(0, '#efd3a6');
-      grad.addColorStop(1, '#dcb27e');
-      b.fillStyle = grad;
-      b.fillRect(0, 0, W, H);
-      // plaster speckles
-      const r = S.rng(11);
-      for (let i = 0; i < 900; i++) {
-        b.fillStyle = 'rgba(120, 70, 30,' + (r() * 0.06).toFixed(3) + ')';
-        b.fillRect(r() * W, r() * 470, 2 + r() * 3, 2 + r() * 3);
-      }
-      // shelves with boxes and small idols' silhouettes
-      b.fillStyle = C.wood;
-      b.fillRect(30, 150, 250, 12);
-      b.fillRect(30, 250, 250, 12);
-      const boxColors = ['#8e2f2a', '#274e6b', '#3e6b3a', '#7a4a86', '#b06a2a'];
-      for (let s = 0; s < 2; s++) {
-        for (let i = 0; i < 5; i++) {
-          b.fillStyle = boxColors[(i + s * 2) % boxColors.length];
-          const y = s === 0 ? 150 : 250;
-          b.fillRect(40 + i * 48, y - 46 - (i % 2) * 8, 40, 46 + (i % 2) * 8);
-          b.fillStyle = C.brassLight;
-          b.fillRect(40 + i * 48 + 6, y - 30 - (i % 2) * 8, 28, 3);
-        }
-      }
-      // framed picture
-      b.fillStyle = C.woodDark;
-      b.fillRect(1010, 80, 120, 150);
-      b.fillStyle = '#f3dfb6';
-      b.fillRect(1018, 88, 104, 134);
-      b.fillStyle = '#d98b3a';
-      b.beginPath(); b.arc(1070, 150, 34, 0, Math.PI * 2); b.fill();
-      b.fillStyle = '#b5642a';
-      b.font = '700 30px ' + SERIF;
-      b.textAlign = 'center';
-      b.fillText('श्री', 1070, 161);
-
-      // counter
-      const top = b.createLinearGradient(0, 440, 0, 520);
-      top.addColorStop(0, '#9a6336');
-      top.addColorStop(1, '#7a4a28');
-      b.fillStyle = top;
-      b.fillRect(0, 440, W, 80);
-      b.fillStyle = C.brass;
-      b.fillRect(0, 440, W, 5);
-      const front = b.createLinearGradient(0, 520, 0, H);
-      front.addColorStop(0, '#5e361c');
-      front.addColorStop(1, '#3d2211');
-      b.fillStyle = front;
-      b.fillRect(0, 520, W, 200);
-      b.strokeStyle = 'rgba(0,0,0,0.18)';
-      b.lineWidth = 2;
-      for (let x = 0; x < W; x += 160) {
-        b.strokeRect(x + 10, 536, 140, 168);
-      }
-      // green baize pad where pieces are laid
-      b.fillStyle = '#28594a';
-      b.beginPath();
-      b.ellipse(470, 486, 130, 30, 0, 0, Math.PI * 2);
-      b.fill();
-      b.strokeStyle = '#c9a35a';
-      b.lineWidth = 2;
-      b.stroke();
-    }
-    ctx.drawImage(bgCache, 0, 0);
+    Art.drawShop(ctx, anim.t);
   }
 
   function rateBoard(x, y, rate) {
@@ -204,262 +141,15 @@
 
   // ---------- people and pieces ----------
 
-  const SKINS = ['#b97a4e', '#a3653d', '#c98b5c', '#8d5634', '#d29a6a'];
-  const CLOTH_F = ['#b8323a', '#2f6f8f', '#7b3f8c', '#d07a2a', '#2e7d5b', '#c2477a'];
-  const CLOTH_M = ['#e8e0cf', '#cfd8e3', '#f0e6c8', '#d9e6dc', '#e6d2d2'];
-
-  function hashStr(s) {
-    let h = 7;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return h;
-  }
-
-  function drawCustomer(c, cx, baseY, slide) {
-    const h = hashStr(c.name);
-    const skin = SKINS[h % SKINS.length];
-    const female = c.gender === 'f';
-    const cloth = female ? CLOTH_F[h % CLOTH_F.length] : CLOTH_M[h % CLOTH_M.length];
-    const old = c.name.includes('आजी');
-    ctx.save();
-    ctx.translate(cx + (1 - slide) * -260, 0);
-    ctx.globalAlpha = Math.min(1, slide * 1.5);
-
-    // body
-    ctx.fillStyle = cloth;
-    ctx.beginPath();
-    ctx.moveTo(cx - 78, baseY);
-    ctx.quadraticCurveTo(cx - 70, baseY - 120, cx - 30, baseY - 135);
-    ctx.lineTo(cx + 30, baseY - 135);
-    ctx.quadraticCurveTo(cx + 70, baseY - 120, cx + 78, baseY);
-    ctx.closePath();
-    ctx.fill();
-    if (female) {
-      // saree pallu across the shoulder
-      ctx.fillStyle = 'rgba(255, 220, 120, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(cx - 30, baseY - 135);
-      ctx.lineTo(cx + 10, baseY - 130);
-      ctx.lineTo(cx + 60, baseY);
-      ctx.lineTo(cx + 30, baseY);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
-      ctx.fillRect(cx - 2, baseY - 130, 4, 130);
-    }
-    // neck and head
-    ctx.fillStyle = skin;
-    ctx.fillRect(cx - 12, baseY - 150, 24, 22);
-    ctx.beginPath();
-    ctx.ellipse(cx, baseY - 180, 36, 42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // hair
-    ctx.fillStyle = old ? '#d9d4cc' : '#221812';
-    ctx.beginPath();
-    ctx.ellipse(cx, baseY - 196, 38, 30, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-    if (female) {
-      ctx.beginPath();
-      ctx.ellipse(cx + 30, baseY - 170, 12, 26, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#c8283a';
-      ctx.beginPath(); ctx.arc(cx, baseY - 214, 4, 0, Math.PI * 2); ctx.fill();
-    }
-    // eyes
-    ctx.fillStyle = '#1b120c';
-    const look = c.mood === 'annoyed' ? 2 : 0;
-    ctx.beginPath(); ctx.arc(cx - 13, baseY - 182 + look, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx + 13, baseY - 182 + look, 3.2, 0, Math.PI * 2); ctx.fill();
-    if (c.mood === 'annoyed') {
-      ctx.strokeStyle = '#1b120c'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(cx - 20, baseY - 192); ctx.lineTo(cx - 7, baseY - 188); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(cx + 20, baseY - 192); ctx.lineTo(cx + 7, baseY - 188); ctx.stroke();
-    }
-    // mouth
-    ctx.strokeStyle = '#5a2a1c'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (c.mood === 'happy') ctx.arc(cx, baseY - 166, 9, 0.15 * Math.PI, 0.85 * Math.PI);
-    else if (c.mood === 'annoyed' || c.mood === 'sad') ctx.arc(cx, baseY - 154, 8, 1.15 * Math.PI, 1.85 * Math.PI);
-    else { ctx.moveTo(cx - 7, baseY - 161); ctx.lineTo(cx + 7, baseY - 161); }
-    ctx.stroke();
-    if (old || (!female && h % 3 === 0)) {
-      ctx.strokeStyle = old ? '#eee' : '#2a1c14';
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(cx - 12, baseY - 170); ctx.quadraticCurveTo(cx, baseY - 164, cx + 12, baseY - 170); ctx.stroke();
-    }
-    if (female) {
-      ctx.fillStyle = C.gold;
-      ctx.beginPath(); ctx.arc(cx - 36, baseY - 176, 4, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + 36, baseY - 176, 4, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawPiece(p, x, y, scale, reveal) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale || 1, scale || 1);
-    const plated = p.karat === 0;
-    const gold = ctx.createLinearGradient(-30, -20, 30, 20);
-    gold.addColorStop(0, '#f6dc7a');
-    gold.addColorStop(0.5, '#d9a52e');
-    gold.addColorStop(1, '#a8741a');
-    ctx.strokeStyle = gold;
-    ctx.fillStyle = gold;
-    ctx.lineWidth = 7;
-    ctx.shadowColor = 'rgba(0,0,0,0.35)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 3;
-    switch (p.kind) {
-      case 'bangle':
-        ctx.beginPath(); ctx.ellipse(0, 0, 34, 24, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.lineWidth = 2; ctx.strokeStyle = '#fff0b0';
-        ctx.beginPath(); ctx.ellipse(0, -2, 32, 21, 0, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
-        break;
-      case 'ring':
-        ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(0, 4, 16, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#c0243a';
-        ctx.beginPath(); ctx.arc(0, -14, 6, 0, Math.PI * 2); ctx.fill();
-        break;
-      case 'coin':
-        ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#9c6c16'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#9c6c16'; ctx.font = '700 16px ' + SERIF; ctx.textAlign = 'center';
-        ctx.fillText('श्री', 0, 6);
-        break;
-      case 'earrings':
-        for (const dx of [-16, 16]) {
-          ctx.beginPath(); ctx.arc(dx, -8, 5, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(dx - 9, 12); ctx.lineTo(dx, -2); ctx.lineTo(dx + 9, 12); ctx.closePath(); ctx.fill();
-        }
-        break;
-      default: {
-        // chains, haar, mangalsutra as a draped loop of links
-        ctx.lineWidth = p.kind === 'haar' ? 8 : 5;
-        ctx.beginPath();
-        ctx.moveTo(-50, -14);
-        ctx.quadraticCurveTo(0, 40, 50, -14);
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#f3d36b';
-        for (let i = 0; i <= 10; i++) {
-          const t = i / 10;
-          const px = -50 + 100 * t;
-          const py = -14 + 2 * (1 - t) * t * 54;
-          ctx.beginPath(); ctx.arc(px, py, p.kind === 'haar' ? 3.5 : 2.4, 0, Math.PI * 2); ctx.fill();
-        }
-        if (p.kind === 'mangalsutra') {
-          ctx.fillStyle = '#1a1a1a';
-          for (let i = 3; i <= 7; i++) {
-            const t = i / 10;
-            ctx.beginPath(); ctx.arc(-50 + 100 * t, -14 + 2 * (1 - t) * t * 54 + 6, 2.6, 0, Math.PI * 2); ctx.fill();
-          }
-          ctx.fillStyle = gold;
-          ctx.beginPath(); ctx.arc(0, 26, 7, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-    }
-    ctx.shadowBlur = 0;
-    if (reveal && reveal.stones) {
-      ctx.fillStyle = '#e8f4ff';
-      ctx.strokeStyle = '#7aa6c9';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 5; i++) {
-        const sx = -20 + i * 10, sy = p.kind === 'bangle' ? 20 : 8;
-        ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-    }
-    if (reveal && reveal.core) {
-      ctx.fillStyle = '#a8652f';
-      ctx.fillRect(-6, -3, 12, 6);
-    }
-    if (reveal && reveal.filler) {
-      ctx.fillStyle = '#6b2f1a';
-      ctx.beginPath(); ctx.arc(26, 14, 5, 0, Math.PI * 2); ctx.fill();
-    }
-    if (reveal && plated) {
-      ctx.fillStyle = '#b06a32';
-      ctx.fillRect(-5, -2, 10, 5);
-    }
-    ctx.restore();
+  function customerLeaving(c) {
+    return g.phase === 'reaction' && ['refused', 'walked', 'impatient'].includes(c.outcome);
   }
 
   // ---------- tools on the counter ----------
 
-  function drawScale(x, y, reading, precise) {
-    const swing = Math.sin(anim.scaleSwing) * Math.max(0, 1 - (anim.t - anim.scaleAt || 0)) * 0.12;
-    ctx.save();
-    ctx.translate(x, y);
-    // base and column
-    ctx.fillStyle = C.brassDark;
-    ctx.fillRect(-40, 0, 80, 10);
-    ctx.fillStyle = C.brass;
-    ctx.fillRect(-5, -90, 10, 90);
-    ctx.rotate(swing);
-    ctx.fillStyle = C.brassLight;
-    ctx.fillRect(-80, -94, 160, 6);
-    ctx.strokeStyle = '#e8d9a8';
-    ctx.lineWidth = 1.5;
-    for (const s of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(s * 74, -90); ctx.lineTo(s * 56, -50); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(s * 74, -90); ctx.lineTo(s * 92, -50); ctx.stroke();
-      ctx.fillStyle = C.brass;
-      ctx.beginPath(); ctx.ellipse(s * 74, -48, 22, 6, 0, 0, Math.PI); ctx.fill();
-    }
-    ctx.restore();
-    ctx.fillStyle = C.brassLight;
-    ctx.beginPath(); ctx.arc(x, y - 92, 7, 0, Math.PI * 2); ctx.fill();
-    if (precise) {
-      panel(x - 34, y - 30, 68, 22, '#1c2a24', '#777', 3);
-      text(reading != null ? reading.toFixed(2) : '0.00', x, y - 14, 14, '#8dffb0', 'center', 700);
-    }
-  }
 
-  function drawTouchstone(x, y, tested, plated) {
-    ctx.fillStyle = C.stone;
-    rr(x - 40, y - 14, 80, 26, 4); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillRect(x - 34, y - 11, 68, 3);
-    if (tested) {
-      ctx.strokeStyle = plated ? '#b8733a' : '#e6bd4c';
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(x - 26, y + 2); ctx.lineTo(x + 22, y - 2); ctx.stroke();
-    }
-  }
-
-  function drawAcidBottle(x, y) {
-    ctx.fillStyle = 'rgba(220, 240, 240, 0.75)';
-    rr(x - 12, y - 34, 24, 34, 5); ctx.fill();
-    ctx.fillStyle = 'rgba(210, 190, 80, 0.8)';
-    ctx.fillRect(x - 9, y - 18, 18, 16);
-    ctx.fillStyle = '#3a2a1a';
-    ctx.fillRect(x - 6, y - 44, 12, 12);
-    ctx.fillStyle = C.paper;
-    ctx.fillRect(x - 10, y - 14, 20, 9);
-  }
-
-  function drawLoupe(x, y) {
-    ctx.strokeStyle = '#c0c0c0';
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(x, y - 12, 15, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(180, 220, 240, 0.45)';
-    ctx.fill();
-    ctx.strokeStyle = '#222';
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(x + 10, y); ctx.lineTo(x + 26, y + 16); ctx.stroke();
-  }
-
-  function drawBillPaper(x, y, w, h, angle) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle || 0);
-    ctx.shadowColor = C.shadow; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#fbf6e8';
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.restore();
+  function since(at) {
+    return at == null ? null : anim.t - at;
   }
 
   // ---------- top bar ----------
@@ -473,7 +163,17 @@
       const d = g.dayState;
       text('Day ' + g.day + ' of 7', 330, 32, 18, '#f4e7cc', 'left', 600);
       if (d && (g.phase === 'counter' || g.phase === 'reaction')) text(S.clock(d.time), 440, 32, 18, '#f4e7cc', 'left', 600);
-      text('Cash ' + inr(g.cash), 560, 32, 18, '#f4e7cc', 'left', 600);
+      if (cashShown == null) cashShown = g.cash;
+      cashShown += (g.cash - cashShown) * 0.12;
+      if (Math.abs(g.cash - cashShown) < 1) cashShown = g.cash;
+      const counting = cashShown !== g.cash;
+      text('Cash ' + inr(Math.round(cashShown)), 560, 32, 18, counting ? '#ffe08a' : '#f4e7cc', 'left', counting ? 800 : 600);
+      if (cashFloat && screen === 'counter' && anim.t - cashFloat.at < 1.6) {
+        const age = anim.t - cashFloat.at;
+        ctx.globalAlpha = 1 - age / 1.6;
+        text(inr(cashFloat.amount), 600, 62 - age * 14, 16, '#ffb0a0', 'left', 700);
+        ctx.globalAlpha = 1;
+      }
       text('Reputation', 760, 32, 16, '#d8c39c', 'left', 500);
       panel(850, 18, 150, 14, '#3b2a1c', null, 7);
       const rc = g.rep >= 60 ? '#6fbf73' : g.rep >= 35 ? '#e0b34a' : '#d1604f';
@@ -589,30 +289,36 @@
 
     // queue outside
     const waiting = d.queue.length - d.idx - 1;
-    text(waiting > 0 ? waiting + ' waiting outside' : 'Nobody else waiting', 330, 80, 15, C.inkSoft, 'left', 600);
+    const queueLabel = waiting > 0 ? waiting + ' waiting outside' : 'Nobody else waiting';
+    panel(16, 70, 150, 24, 'rgba(251, 244, 228, 0.85)', null, 12);
+    text(queueLabel, 91, 87, 14, C.inkSoft, 'center', 600);
 
     if (c) {
-      drawCustomer(c, 330, 440, anim.customerIn);
+      Art.drawCustomer(ctx, c, 330, 440, anim.customerIn, anim.t, customerLeaving(c));
       // name plate and speech
       panel(240, 408, 180, 28, 'rgba(251, 244, 228, 0.92)', null, 6);
       text(c.name + (c.regular ? '  (regular)' : ''), 330, 428, 16, C.ink, 'center', 700);
       speechBubble(c);
 
       const reveal = Object.assign({}, c.tests.loupe, c.tests.back && c.tests.back.stones ? { stones: c.tests.back.stones } : {});
-      drawPiece(c.piece, 470, 478, 1, reveal);
+      Art.drawPiece(ctx, c.piece, 470, 478, 1, reveal);
       text(S.PIECES[c.piece.kind].mr + ' ' + S.PIECES[c.piece.kind].en, 470, 538, 15, '#f0dcb4', 'center', 600);
 
       if (c.hasBill) {
-        drawBillPaper(610, 484, 70, 46, -0.08);
-        text('बिल', 610, 490, 15, C.inkSoft, 'center', 700);
+        Art.drawBillPaper(ctx, 622, 486, 64, 42, -0.08);
+        text('बिल', 622, 494, 14, C.inkSoft, 'center', 700);
       }
     }
 
     const precise = g.upgrades.includes('scale');
-    drawScale(150, 520, c && c.tests.scale ? c.tests.scale.reading : null, precise);
-    drawTouchstone(760, 500, c && !!c.tests.stone, c && c.tests.stone && c.tests.stone.plated);
-    drawAcidBottle(830, 512);
-    if (g.upgrades.includes('loupe')) drawLoupe(690, 510);
+    const samePiece = c && fx.piece === c.id;
+    Art.drawDisplayCase(ctx, 862, 462, 112, 52);
+    Art.drawScale(ctx, 150, 520, c && c.tests.scale ? c.tests.scale.reading : null, precise, samePiece ? since(fx.scaleAt) : null, anim.t);
+    const stone = c && c.tests.stone;
+    Art.drawTouchstone(ctx, 770, 500, stone ? Art.streakColor(stone.karat) : null, stone && stone.plated,
+      samePiece && fx.stoneAt != null ? since(fx.stoneAt) / 0.6 : 1);
+    Art.drawAcidBottle(ctx, 838, 512, samePiece ? since(fx.acidAt) : null);
+    if (g.upgrades.includes('loupe')) Art.drawLoupe(ctx, 690, 510);
     if (g.upgrades.includes('apprentice')) drawApprentice();
 
     drawTools(c);
@@ -661,7 +367,7 @@
     if (!c) return;
     const left = Math.max(0, S.patienceLeft(c));
     const frac = left / c.patience;
-    text('Patience', 236, 500, 13, '#f4e7cc', 'left', 600);
+    text('Patience', 300, 486, 12, '#f4e7cc', 'left', 600);
     panel(300, 490, 120, 10, 'rgba(0,0,0,0.3)', null, 5);
     panel(300, 490, Math.max(4, 120 * frac), 10, frac > 0.4 ? '#6fbf73' : '#d1604f', null, 5);
   }
@@ -772,12 +478,29 @@
     text(dev(inr(b.total)), x + w - 18, yy + 10, 19, C.ink, 'right', 700);
 
     const flags = c.tests.bill && c.tests.bill.flags;
+    // The apprentice's notes go on a slip clipped under the bill, so long notes never run off the paper.
     if (flags) {
-      let fy = yy + 44;
-      text('Apprentice:', x + 18, fy, 14, C.teal, 'left', 700);
-      fy += 20;
-      if (!flags.length) wrap('Nothing odd on this bill.', x + 18, fy, w - 36, 18, 13, C.teal, 'left', 500);
-      for (const f of flags) fy = wrap(f, x + 18, fy, w - 36, 17, 13, C.teal, 'left', 500) + 20;
+      const lines = flags.length ? flags : ['Nothing odd on this bill.'];
+      font(13, 500);
+      let count = 0;
+      for (const f of lines) {
+        let line = '';
+        for (const word of f.split(' ')) {
+          const t = line ? line + ' ' + word : word;
+          if (ctx.measureText(t).width > w - 36 && line) { count++; line = word; } else line = t;
+        }
+        count++;
+      }
+      const nx = 940, nw = 300;
+      const sy = 232;
+      const sh = 30 + count * 17 + 8;
+      ctx.save();
+      ctx.shadowColor = C.shadow; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+      panel(nx, sy, nw, sh, '#eef5ea', '#9fbf9a', 6);
+      ctx.restore();
+      text('Apprentice:', nx + 14, sy + 22, 14, C.teal, 'left', 700);
+      let fy = sy + 42;
+      for (const f of lines) fy = wrap(f, nx + 14, fy, nw - 28, 17, 13, C.teal, 'left', 500) + 17;
     }
     button('closebill', x + w - 34, y + 6, 28, 26, 'x', { color: C.red, size: 15 });
   }
@@ -874,7 +597,8 @@
       if (owned) text(boughtToday === u.id ? 'Bought tonight' : 'Owned', 1204, y + 100, 13, C.green, 'right', 700);
       else if (!season) {
         const can = !boughtToday && g.cash >= u.price;
-        button('buy:' + u.id, 1110, y + 78, 94, 28, 'Buy', { color: C.teal, size: 14, disabled: !can });
+        const n = S.UPGRADES.indexOf(u) + 1;
+        button('buy:' + u.id, 1110, y + 78, 94, 28, n + '  Buy', { color: C.teal, size: 14, disabled: !can });
       }
       y += 120;
     }
@@ -989,7 +713,11 @@
     if (!S.canTest(g, k)) return;
     const res = S.runTest(g, k);
     Snd.play(k === 'scale' ? 'scale' : k === 'bill' ? 'paper' : k === 'acid' ? 'acid' : k === 'stone' ? 'rub' : 'tick');
-    if (k === 'scale') { anim.scaleSwing = 0; anim.scaleAt = anim.t; }
+    const id = g.dayState.current.id;
+    if (fx.piece !== id) { fx.piece = id; fx.scaleAt = fx.stoneAt = fx.acidAt = null; }
+    if (k === 'scale') fx.scaleAt = anim.t;
+    if (k === 'stone') fx.stoneAt = anim.t;
+    if (k === 'acid') fx.acidAt = anim.t;
     if (S.checkPatience(g)) {
       Snd.play('refuse');
       speech = '';
@@ -1013,6 +741,10 @@
       if (res.result === 'bought') coins();
       const c = g.dayState.current;
       c.mood = res.result === 'bought' ? 'happy' : 'sad';
+      const e = g.dayState.lastEntry;
+      if (res.result === 'bought') cashFloat = { amount: -res.price, at: anim.t };
+      // A shake when the call costs reputation: a lowball, a refusal of an honest seller, or a walkout.
+      if (e && e.rep < 0) shakeUntil = anim.t + 0.45;
     }
     save();
   }
@@ -1180,7 +912,11 @@
       if (k === 'r') act('refuse');
       return;
     }
-    if (screen === 'evening' && (k === 'enter' || k === ' ')) act('nextday');
+    if (screen === 'evening') {
+      if (k === 'enter' || k === ' ') act('nextday');
+      const n = Number(k);
+      if (n >= 1 && n <= S.UPGRADES.length) act('buy:' + S.UPGRADES[n - 1].id);
+    }
     if (screen === 'evening-final' && (k === 'enter' || k === ' ')) act('season');
   });
 
@@ -1210,6 +946,11 @@
     if (anim.customerIn < 1) anim.customerIn = Math.min(1, anim.customerIn + dt * 2.5);
     buttons = [];
 
+    ctx.save();
+    if (anim.t < shakeUntil) {
+      const k = (shakeUntil - anim.t) / 0.45;
+      ctx.translate(Math.sin(anim.t * 70) * 7 * k, Math.cos(anim.t * 55) * 4 * k);
+    }
     if (screen === 'title') drawTitle();
     else if (screen === 'morning') drawMorning();
     else if (screen === 'counter') { drawCounter(); drawParticles(dt); }
@@ -1217,12 +958,13 @@
     else if (screen === 'evening-final') drawEvening(true);
     else if (screen === 'season') drawSeason();
 
-    if (toast && anim.t < toast.until) {
+    if (toast && screen === 'counter' && anim.t < toast.until) {
       panel(440, 60, 400, 40, 'rgba(44, 26, 14, 0.92)', null, 8);
       text(toast.msg, 640, 86, 16, '#fff3cf', 'center', 600);
     }
     if (paused) drawPause();
     if (help) drawHelp();
+    ctx.restore();
     requestAnimationFrame(frame);
   }
 
